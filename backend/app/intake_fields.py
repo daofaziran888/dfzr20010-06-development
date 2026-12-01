@@ -131,6 +131,18 @@ class TeamRosterInput(Intake):
         alias='参赛项目',
         default=None,
     )
+    field_9: str | None = Field(
+        alias='接力替补名单',
+        default=None,
+    )
+    field_10: str | None = Field(
+        alias='接力候补名单',
+        default=None,
+    )
+    field_11: str | None = Field(
+        alias='替补人数上限',
+        default=None,
+    )
     field_5: str | None = Field(
         alias='登记编号',
         default=None,

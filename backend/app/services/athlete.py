@@ -1,8 +1,9 @@
-"""运动员登记领域服务：登记时校验代表队名册已审核。"""
+"""运动员登记领域服务：登记时校验代表队名册已审核，登记后提供关联接力检录。"""
 from __future__ import annotations
 
 from typing import Any
 
+from app import relay_policy
 from app.services.base import BaseModuleService
 from app.store import store
 
@@ -17,6 +18,36 @@ class AthleteService(BaseModuleService):
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"登记运动员": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
+
+    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+        entry, missing = super().create_entry(values)
+        if entry is not None:
+            self._attach_relay_sessions(entry)
+        return entry, missing
+
+    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+        entry, message = super().run_action(entry_id, action)
+        if entry is not None and action == "登记运动员":
+            self._attach_relay_sessions(entry)
+        return entry, message
+
+    def _attach_relay_sessions(self, entry: dict[str, Any]) -> None:
+        """登记之后提供关联的本场接力检录（按报名项目中的接力赛项建立/查找）。"""
+        from app import relay_feature
+
+        team = (entry.get("所属队伍") or "").strip()
+        if not team:
+            return
+        sessions = []
+        for event in relay_policy.split_names(entry.get("报名项目")):
+            if not relay_policy.is_relay_event(event):
+                continue
+            try:
+                sessions.append(relay_feature.ensure_session(event, team))
+            except Exception:
+                continue
+        if sessions:
+            entry["关联接力检录"] = sessions
 
     def _cross_create_validate(self, values: dict[str, Any]) -> str | None:
         team_name = (values.get("所属队伍") or "").strip()

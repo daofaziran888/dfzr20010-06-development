@@ -1,8 +1,9 @@
-"""代表队名册领域服务：审核名册后汇总运动员信息。"""
+"""代表队名册领域服务：审核名册后汇总运动员信息，并核定接力替补名单。"""
 from __future__ import annotations
 
 from typing import Any
 
+from app import relay_policy
 from app.services.base import BaseModuleService
 from app.store import store
 
@@ -12,14 +13,32 @@ class TeamRosterService(BaseModuleService):
     ENTITY = "代表队"
     OPERATION_TERM = "审核名册"
     ACTION_HOLD = None
-    LIST_FIELDS = ["代表队名称", "领队姓名", "队员人数", "参赛项目", "登记编号", "负责人", "生效版本", "备注说明"]
+    LIST_FIELDS = ["代表队名称", "领队姓名", "队员人数", "参赛项目",
+                   "接力替补名单", "接力候补名单", "替补人数上限",
+                   "登记编号", "负责人", "生效版本", "备注说明"]
     REQUIRED_FIELDS = ["代表队名称", "领队姓名", "队员人数"]
     STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
     ACTION_RULES = {"审核名册": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
     NEGATIVE_ACTIONS = ["撤回记录"]
 
+    def _validate_substitute_policy(self, source: dict[str, Any]) -> str | None:
+        """核定接力替补名单的人数上限与格式。"""
+        return relay_policy.validate_substitute_lists(
+            source.get("接力替补名单"),
+            source.get("接力候补名单"),
+            source.get("替补人数上限"),
+        )
+
+    def _cross_create_validate(self, values: dict[str, Any]) -> str | None:
+        return self._validate_substitute_policy(values)
+
     def _cross_action_validate(self, entry_id: int, action: str, entry: dict[str, Any]) -> str | None:
         if action == "审核名册":
+            # 核定接力替补名单人数上限与格式
+            policy_error = self._validate_substitute_policy(entry)
+            if policy_error:
+                return policy_error
+
             team_name = (entry.get("代表队名称") or "").strip()
             if team_name:
                 # 检查队员人数字段是否与实际运动员数匹配
